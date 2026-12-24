@@ -11,18 +11,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,11 +77,18 @@ fun MedsScreen(
     ) -> Unit,
     onRefillMed: (String, Int) -> Unit,
     onToggleMed: (String, Int) -> Unit,
+    onSelectMedDate: (String) -> Unit,
+    onShiftMedDate: (Int) -> Unit,
     onDeleteMed: (String) -> Unit
 ) {
     var showEditor by remember { mutableStateOf(false) }
     var editingMed by remember { mutableStateOf<MedicationEntity?>(null) }
     val hc = HealthTheme.colors
+    val todayKey = DateKeys.today()
+    val yesterdayKey = DateKeys.shiftDays(todayKey, -1)
+    val isToday = state.medDate == todayKey
+    val isPastDate = !isToday
+    val displayMeds = state.medicationsForMedDate
 
     Scaffold(
         floatingActionButton = {
@@ -98,24 +113,129 @@ fun MedsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Meds",
-                        style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "${state.medsTaken} / ${state.medsTotal}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = hc.meds.accent
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Meds",
+                            style = MaterialTheme.typography.headlineMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${state.medDateTaken} / ${state.medDateTotal}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPastDate) hc.food.accent else hc.meds.accent
+                        )
+                    }
+
+                    // Compact date switcher + 1-tap Yesterday recovery chip (never affects Home/Food)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { onShiftMedDate(-1) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous day", modifier = Modifier.size(20.dp))
+                                }
+                                Text(
+                                    text = DateKeys.formatDisplayDate(state.medDate),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPastDate) hc.food.accent else MaterialTheme.colorScheme.onSurface
+                                )
+                                IconButton(
+                                    onClick = { onShiftMedDate(1) },
+                                    enabled = !isToday,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Next day", modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+
+                        if (isToday && displayMeds.isNotEmpty()) {
+                            val missed = state.yesterdayMissedMedsCount
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (missed > 0) hc.food.softContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectMedDate(yesterdayKey) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.History,
+                                        contentDescription = null,
+                                        tint = if (missed > 0) hc.food.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (missed > 0) "Yesterday · $missed left" else "Yesterday",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (missed > 0) hc.food.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else if (isPastDate) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = hc.meds.softContainer,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectMedDate(todayKey) }
+                            ) {
+                                Text(
+                                    text = "Back to Today",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = hc.meds.accent,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Safety banner when editing a past day so user never confuses it with today
+                    if (isPastDate) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = hc.food.softContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Logging for ${DateKeys.formatDisplayDate(state.medDate)} · Updates stock, streaks & recap",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = hc.food.onSoftContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
                 }
             }
 
-            if (state.medications.isEmpty()) {
+            if (displayMeds.isEmpty()) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -131,7 +251,7 @@ fun MedsScreen(
                     }
                 }
             } else {
-                items(state.medications, key = { it.medication.id }) { status ->
+                items(displayMeds, key = { it.medication.id }) { status ->
                     val med = status.medication
                     val daysLeft = med.daysRemaining
                     val isCritical = daysLeft != null && daysLeft <= 3
@@ -175,7 +295,13 @@ fun MedsScreen(
                                         if (status.totalDoses > 1) add("${status.takenCount}/${status.totalDoses} doses")
                                         if (med.scheduleLabel.isNotBlank()) add(med.scheduleLabel)
                                         if (status.totalDoses == 1 && status.taken) {
-                                            status.takenAtEpochMs?.let { add(DateKeys.formatTime(it)) }
+                                            status.takenAtEpochMs?.let { ts ->
+                                                val loggedSameDay = DateKeys.formatDateKey(ts) == state.medDate
+                                                add(
+                                                    if (loggedSameDay) DateKeys.formatTime(ts)
+                                                    else "Logged ${DateKeys.formatDisplayDate(DateKeys.formatDateKey(ts))}"
+                                                )
+                                            }
                                         }
                                     }.joinToString(" · ")
                                     if (details.isNotBlank()) {
@@ -224,8 +350,14 @@ fun MedsScreen(
                                             selected = isTaken,
                                             onClick = { onToggleMed(med.id, idx) },
                                             label = {
+                                                val chipText = when {
+                                                    takenAt == null -> label
+                                                    DateKeys.formatDateKey(takenAt) == state.medDate ->
+                                                        "$label · ${DateKeys.formatTime(takenAt)}"
+                                                    else -> "$label · Logged"
+                                                }
                                                 Text(
-                                                    text = if (takenAt != null) "$label · ${DateKeys.formatTime(takenAt)}" else label,
+                                                    text = chipText,
                                                     fontSize = 12.sp
                                                 )
                                             },
@@ -270,20 +402,22 @@ fun MedsScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = hc.meds.accent.copy(alpha = 0.14f),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onRefillMed(med.id, 30) }
-                                ) {
-                                    Text(
-                                        text = "+30 refill",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = hc.meds.accent,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
+                                listOf(10, 15, 30).forEach { qty ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = hc.meds.accent.copy(alpha = 0.14f),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onRefillMed(med.id, qty) }
+                                    ) {
+                                        Text(
+                                            text = "+$qty",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = hc.meds.accent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -321,13 +455,17 @@ private fun MedEditorSheet(
     var schedule by remember(initial) { mutableStateOf(initial?.scheduleLabel ?: "") }
     var stock by remember(initial) { mutableStateOf(initial?.stockCount?.takeIf { it > 0 }?.toString() ?: "") }
     var perDay by remember(initial) { mutableStateOf((initial?.dosesPerDay ?: 1).toString()) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(

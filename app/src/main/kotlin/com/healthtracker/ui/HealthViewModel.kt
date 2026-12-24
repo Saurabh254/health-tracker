@@ -64,6 +64,8 @@ enum class TrendMetric(val title: String) {
 
 data class HealthUiState(
     val selectedDate: String = DateKeys.today(),
+    val taskDate: String = DateKeys.today(),
+    val medDate: String = DateKeys.today(),
     val settings: SettingsEntity = SettingsEntity(),
     val activeSleep: SleepSessionEntity? = null,
     val sleepForDate: List<SleepSessionEntity> = emptyList(),
@@ -72,6 +74,8 @@ data class HealthUiState(
     val meals: List<MealEntity> = emptyList(),
     val foodLogs: List<FoodLogEntity> = emptyList(),
     val medications: List<MedicationStatus> = emptyList(),
+    val medicationsForMedDate: List<MedicationStatus> = emptyList(),
+    val yesterdayMissedMedsCount: Int = 0,
     val activityMetrics: DailyActivityMetricsEntity? = null,
     val activitySessions: List<ActivitySessionEntity> = emptyList(),
     val bloodPressureForDate: List<BloodPressureEntity> = emptyList(),
@@ -93,6 +97,7 @@ data class HealthUiState(
     val productivityTrendsRangeDays: Int = 7,
     val productivityTrends: ProductivityTrends = ProductivityTrends(emptyList(), emptyMap()),
     val yesterdayRecap: YesterdayRecap? = null,
+    val carryOverTasksCount: Int = 0,
     val streaks: StreakSummary = StreakSummary(),
     val reminders: List<CoachReminder> = emptyList(),
     val aiStatus: LocalAiStatus = LocalAiStatus.NO_MODEL,
@@ -109,6 +114,8 @@ data class HealthUiState(
     val totalSodiumMg: Int get() = foodLogs.sumOf { it.sodiumMg }
     val medsTaken: Int get() = medications.sumOf { it.takenCount }
     val medsTotal: Int get() = medications.sumOf { it.totalDoses }
+    val medDateTaken: Int get() = medicationsForMedDate.sumOf { it.takenCount }
+    val medDateTotal: Int get() = medicationsForMedDate.sumOf { it.totalDoses }
     val totalActiveCaloriesKcal: Double
         get() {
             val baseHc = activityMetrics?.activeCaloriesKcal ?: 0.0
@@ -146,9 +153,19 @@ private data class DateStreams(
     val medLogs: Map<String, Map<Int, Long>>,
     val activityMetrics: DailyActivityMetricsEntity?,
     val activitySessions: List<ActivitySessionEntity>,
-    val bpForDate: List<BloodPressureEntity>,
+    val bpForDate: List<BloodPressureEntity>
+)
+
+private data class TaskDateStreams(
+    val dateKey: String,
     val tasks: List<TaskEntity>,
     val taskLogs: List<TaskTimeLogEntity>
+)
+
+private data class MedDateStreams(
+    val dateKey: String,
+    val medLogs: Map<String, Map<Int, Long>>,
+    val yesterdayMedLogs: Map<String, Map<Int, Long>>
 )
 
 private data class StatusState(
@@ -167,6 +184,7 @@ private data class StatusState(
     val productivityTrends: ProductivityTrends = ProductivityTrends(emptyList(), emptyMap()),
     val peakActivePeriod: String? = null,
     val yesterdayRecap: YesterdayRecap? = null,
+    val carryOverTasksCount: Int = 0,
     val streaks: StreakSummary = StreakSummary(),
     val aiStatus: LocalAiStatus = LocalAiStatus.NO_MODEL,
     val aiModelName: String? = null,
@@ -182,7 +200,10 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     private val localAi = LocalAiCoach(app)
     private val geminiAi = GeminiCoachClient(app)
 
+    private val todayKey = MutableStateFlow(DateKeys.today())
     private val selectedDate = MutableStateFlow(DateKeys.today())
+    private val taskDate = MutableStateFlow(DateKeys.today())
+    private val medDate = MutableStateFlow(DateKeys.today())
     private val status = MutableStateFlow(
         StatusState(
             hasUsageAccess = SleepController.hasUsageStatsPermission(app),
@@ -205,9 +226,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             repository.observeMedLogsForDate(date),
             repository.observeActivityMetrics(date),
             repository.observeActivitySessions(date),
-            repository.observeBloodPressureForDate(date),
-            repository.observeTasksForDate(date),
-            repository.observeTaskLogsForDate(date)
+            repository.observeBloodPressureForDate(date)
         ) { args ->
             @Suppress("UNCHECKED_CAST")
             DateStreams(
@@ -220,11 +239,32 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                     .mapValues { (_, list) -> list.associate { it.doseIndex to it.takenAtEpochMs } },
                 activityMetrics = args[4] as DailyActivityMetricsEntity?,
                 activitySessions = args[5] as List<ActivitySessionEntity>,
-                bpForDate = args[6] as List<BloodPressureEntity>,
-                tasks = args[7] as List<TaskEntity>,
-                taskLogs = args[8] as List<TaskTimeLogEntity>
+                bpForDate = args[6] as List<BloodPressureEntity>
             )
         }
+    }
+
+    private val taskDateStreams = taskDate.flatMapLatest { date ->
+        combine(
+            repository.observeTasksForDate(date),
+            repository.observeTaskLogsForDate(date)
+        ) { tasks, logs ->
+            TaskDateStreams(dateKey = date, tasks = tasks, taskLogs = logs)
+        }
+    }
+
+    private val medDateStreams = combine(
+        medDate,
+        medDate.flatMapLatest { repository.observeMedLogsForDate(it) },
+        todayKey.flatMapLatest { repository.observeMedLogsForDate(DateKeys.shiftDays(it, -1)) }
+    ) { date, logs, yLogs ->
+        MedDateStreams(
+            dateKey = date,
+            medLogs = logs.groupBy { it.medicationId }
+                .mapValues { (_, list) -> list.associate { it.doseIndex to it.takenAtEpochMs } },
+            yesterdayMedLogs = yLogs.groupBy { it.medicationId }
+                .mapValues { (_, list) -> list.associate { it.doseIndex to it.takenAtEpochMs } }
+        )
     }
 
     private val globalStreams = combine(
@@ -234,7 +274,8 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         repository.observeMeals(),
         repository.observeMedications(),
         repository.observeRecentBloodPressure(),
-        repository.observeRunningTaskLog()
+        repository.observeRunningTaskLog(),
+        todayKey.flatMapLatest { repository.observeTasksForDate(it) }
     ) { args ->
         @Suppress("UNCHECKED_CAST")
         GlobalStreams(
@@ -244,17 +285,27 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             meals = args[3] as List<MealEntity>,
             medications = args[4] as List<MedicationEntity>,
             recentBp = args[5] as List<BloodPressureEntity>,
-            runningTaskLog = args[6] as TaskTimeLogEntity?
+            runningTaskLog = args[6] as TaskTimeLogEntity?,
+            todayTasks = args[7] as List<TaskEntity>
         )
     }
 
     val uiState: StateFlow<HealthUiState> = combine(
         dateStreams,
+        taskDateStreams,
+        medDateStreams,
         globalStreams,
         status
-    ) { dateData, global, st ->
+    ) { dateData, taskData, medData, global, st ->
+        val yTotal = global.medications.sumOf { it.dosesPerDay.coerceAtLeast(1) }
+        val yTaken = global.medications.sumOf { m ->
+            val maxD = m.dosesPerDay.coerceAtLeast(1)
+            medData.yesterdayMedLogs[m.id].orEmpty().keys.count { it in 0 until maxD }
+        }
         HealthUiState(
             selectedDate = dateData.dateKey,
+            taskDate = taskData.dateKey,
+            medDate = medData.dateKey,
             settings = global.settings,
             activeSleep = global.activeSleep,
             sleepForDate = dateData.sleepForDate,
@@ -268,6 +319,13 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                     takenDoses = dateData.medLogs[med.id].orEmpty()
                 )
             },
+            medicationsForMedDate = global.medications.map { med ->
+                MedicationStatus(
+                    medication = med,
+                    takenDoses = medData.medLogs[med.id].orEmpty()
+                )
+            },
+            yesterdayMissedMedsCount = (yTotal - yTaken).coerceAtLeast(0),
             activityMetrics = dateData.activityMetrics,
             activitySessions = dateData.activitySessions,
             bloodPressureForDate = dateData.bpForDate,
@@ -282,13 +340,14 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             hasHealthConnectPermission = st.hcGranted,
             hasBpPermission = st.hcBpGranted,
             isSyncingHealthConnect = st.hcSyncing,
-            tasksForDate = dateData.tasks,
-            taskLogsForDate = dateData.taskLogs,
+            tasksForDate = taskData.tasks,
+            taskLogsForDate = taskData.taskLogs,
             runningTaskLog = global.runningTaskLog,
             calendarMonthSummaries = st.calendarSummaries,
             productivityTrendsRangeDays = st.productivityRangeDays,
             productivityTrends = st.productivityTrends,
             yesterdayRecap = st.yesterdayRecap,
+            carryOverTasksCount = st.carryOverTasksCount,
             streaks = st.streaks,
             aiStatus = st.aiStatus,
             aiModelName = st.aiModelName,
@@ -325,7 +384,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 meds = global.medications.map { med ->
                     MedicationStatus(med, dateData.medLogs[med.id].orEmpty())
                 },
-                tasksToday = dateData.tasks,
+                tasksToday = global.todayTasks,
                 screenTimeMinutes = st.screenTime.totalMinutes,
                 healthTrends = st.trends,
                 productivityTrends = st.productivityTrends,
@@ -350,11 +409,21 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         val meals: List<MealEntity>,
         val medications: List<MedicationEntity>,
         val recentBp: List<BloodPressureEntity>,
-        val runningTaskLog: TaskTimeLogEntity?
+        val runningTaskLog: TaskTimeLogEntity?,
+        val todayTasks: List<TaskEntity>
     )
 
     fun onAppResumed() {
         viewModelScope.launch {
+            val currentToday = DateKeys.today()
+            val prevToday = todayKey.value
+            if (currentToday != prevToday) {
+                todayKey.value = currentToday
+                if (selectedDate.value == prevToday) selectedDate.value = currentToday
+                if (taskDate.value == prevToday) taskDate.value = currentToday
+                if (medDate.value == prevToday) medDate.value = currentToday
+            }
+
             val hasUsage = SleepController.hasUsageStatsPermission(app)
             val hcAvailable = HealthConnectManager.isAvailable(app)
             val hcGranted = if (hcAvailable) HealthConnectManager.hasPermissions(app) else false
@@ -369,7 +438,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            val screenTime = if (hasUsage) {
+            val screenTime = if (hasUsage && selectedDate.value <= currentToday) {
                 withContext(Dispatchers.IO) {
                     ScreenTimeReader.readForDate(app, selectedDate.value)
                 }
@@ -386,10 +455,10 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 screenTime = screenTime
             )
 
-            if (hasUsage) {
+            if (hasUsage && selectedDate.value <= currentToday) {
                 SleepController.syncDeviceActivitySleep(app, repository, selectedDate.value)
             }
-            if (hcGranted) {
+            if (hcGranted && selectedDate.value <= currentToday) {
                 syncHealthConnectInternal(selectedDate.value, announce = false)
             }
             refreshTrends()
@@ -398,16 +467,43 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectDate(dateKey: String) {
+        if (selectedDate.value == dateKey) return
         selectedDate.value = dateKey
         viewModelScope.launch {
+            val isNotFuture = dateKey <= DateKeys.today()
             if (status.value.hasUsageAccess) {
-                val st = withContext(Dispatchers.IO) { ScreenTimeReader.readForDate(app, dateKey) }
+                val st = if (isNotFuture) {
+                    withContext(Dispatchers.IO) { ScreenTimeReader.readForDate(app, dateKey) }
+                } else {
+                    ScreenTimeSummary()
+                }
                 status.value = status.value.copy(screenTime = st)
             }
-            if (status.value.hcGranted) {
+            if (status.value.hcGranted && isNotFuture) {
                 syncHealthConnectInternal(dateKey, announce = false)
             }
         }
+    }
+
+    fun selectTaskDate(dateKey: String) {
+        taskDate.value = dateKey
+        refreshProductivityData()
+    }
+
+    fun shiftTaskDate(deltaDays: Int) {
+        taskDate.value = DateKeys.shiftDays(taskDate.value, deltaDays)
+        refreshProductivityData()
+    }
+
+    fun selectMedDate(dateKey: String) {
+        val today = DateKeys.today()
+        medDate.value = if (dateKey > today) today else dateKey
+    }
+
+    fun shiftMedDate(deltaDays: Int) {
+        val next = DateKeys.shiftDays(medDate.value, deltaDays)
+        val today = DateKeys.today()
+        medDate.value = if (next > today) today else next
     }
 
     fun refreshProductivityData(
@@ -432,12 +528,16 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             val streaks = withContext(Dispatchers.IO) {
                 repository.getStreaks()
             }
+            val carryOver = withContext(Dispatchers.IO) {
+                repository.countCarryOverCandidates(taskDate.value)
+            }
             status.value = status.value.copy(
                 calendarSummaries = summaries,
                 productivityRangeDays = rangeDays,
                 productivityTrends = trends,
                 peakActivePeriod = peakPeriod,
                 yesterdayRecap = yesterday,
+                carryOverTasksCount = carryOver,
                 streaks = streaks
             )
         }
@@ -472,7 +572,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             category = category,
             effort = effort,
             isImportant = isImportant,
-            dateKey = selectedDate.value,
+            dateKey = taskDate.value,
             targetMinutes = targetMinutes.coerceAtLeast(5),
             colorIndex = colorIndex
         )
@@ -502,7 +602,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             if (running != null && running.taskId == taskId) {
                 repository.stopRunningTaskTimer()
             } else {
-                repository.startTaskTimer(taskId, selectedDate.value)
+                repository.startTaskTimer(taskId, taskDate.value)
             }
             refreshProductivityData()
         }
@@ -510,7 +610,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addManualTaskTime(taskId: String, minutes: Int) {
         viewModelScope.launch {
-            repository.addManualTaskTime(taskId, selectedDate.value, minutes)
+            repository.addManualTaskTime(taskId, taskDate.value, minutes)
             refreshProductivityData()
         }
     }
@@ -519,6 +619,17 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.deleteTaskTimeLog(id)
             refreshProductivityData()
+        }
+    }
+
+    fun carryOverYesterdayTasks() {
+        viewModelScope.launch {
+            val count = repository.carryOverUnfinishedTasks(taskDate.value)
+            refreshProductivityData()
+            _messages.tryEmit(
+                if (count > 0) "Carried over $count task${if (count == 1) "" else "s"}"
+                else "Nothing left to carry over"
+            )
         }
     }
 
@@ -565,12 +676,19 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         val next = DateKeys.shiftDays(selectedDate.value, deltaDays)
         selectedDate.value = next
         viewModelScope.launch {
+            val isNotFuture = next <= DateKeys.today()
             if (status.value.hasUsageAccess) {
-                val st = withContext(Dispatchers.IO) { ScreenTimeReader.readForDate(app, next) }
+                val st = if (isNotFuture) {
+                    withContext(Dispatchers.IO) { ScreenTimeReader.readForDate(app, next) }
+                } else {
+                    ScreenTimeSummary()
+                }
                 status.value = status.value.copy(screenTime = st)
-                SleepController.syncDeviceActivitySleep(app, repository, next)
+                if (isNotFuture) {
+                    SleepController.syncDeviceActivitySleep(app, repository, next)
+                }
             }
-            if (status.value.hcGranted) {
+            if (status.value.hcGranted && isNotFuture) {
                 syncHealthConnectInternal(next, announce = false)
             }
         }
@@ -597,6 +715,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun syncHealthConnectInternal(dateKey: String, announce: Boolean) {
+        if (dateKey > DateKeys.today()) return
         if (!HealthConnectManager.isAvailable(app)) {
             if (announce) _messages.tryEmit("Health Connect unavailable")
             return
@@ -1046,6 +1165,27 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.toggleMedTaken(medicationId, selectedDate.value, doseIndex)
             refreshTrends()
+            refreshProductivityData()
+        }
+    }
+
+    fun toggleMedForMedDate(medicationId: String, doseIndex: Int = 0) {
+        val targetDate = medDate.value
+        val medName = uiState.value.medicationsForMedDate
+            .firstOrNull { it.medication.id == medicationId }
+            ?.medication?.name
+            ?: "Medication"
+        viewModelScope.launch {
+            val nowTaken = repository.toggleMedTaken(medicationId, targetDate, doseIndex)
+            refreshTrends()
+            refreshProductivityData()
+            if (targetDate != DateKeys.today()) {
+                val dayLabel = DateKeys.formatDisplayDate(targetDate)
+                _messages.tryEmit(
+                    if (nowTaken) "Marked $medName taken · $dayLabel"
+                    else "Unmarked $medName · $dayLabel"
+                )
+            }
         }
     }
 

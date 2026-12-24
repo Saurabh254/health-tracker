@@ -18,15 +18,20 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -53,6 +58,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,13 +70,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -133,6 +142,7 @@ fun ProductivityScreen(
     onToggleTimer: (String) -> Unit,
     onAddManualTime: (String, Int) -> Unit,
     onDeleteTimeLog: (String) -> Unit,
+    onCarryOverTasks: () -> Unit = {},
     onSelectTrendsRange: (Int) -> Unit
 ) {
     val hc = HealthTheme.colors
@@ -225,7 +235,7 @@ fun ProductivityScreen(
                                 Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous day")
                             }
                             Text(
-                                text = DateKeys.formatDisplayDate(state.selectedDate),
+                                text = DateKeys.formatDisplayDate(state.taskDate),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -293,16 +303,55 @@ fun ProductivityScreen(
                         }
                     }
 
-                    // Daily Time Donut Pie Chart
+                    // Daily Time Donut Pie Chart + Done/Target summary
                     item {
-                        DonutChartCard(
-                            title = "Daily Time",
-                            centerValue = if (totalDayMinutes > 0L) {
-                                DateKeys.formatDurationMinutes(totalDayMinutes)
-                            } else "0m",
-                            slices = dailyPieSlices,
-                            bgColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
+                        val doneCount = state.tasksForDate.count { it.isDone }
+                        val targetMin = state.tasksForDate.sumOf { it.targetMinutes }.toLong()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DonutChartCard(
+                                title = "Daily Time",
+                                centerValue = if (totalDayMinutes > 0L) {
+                                    DateKeys.formatDurationMinutes(totalDayMinutes)
+                                } else "0m",
+                                slices = dailyPieSlices,
+                                bgColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                            if (state.tasksForDate.isNotEmpty() || state.carryOverTasksCount > 0) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (state.tasksForDate.isNotEmpty()) {
+                                        Text(
+                                            text = "$doneCount/${state.tasksForDate.size} done · ${DateKeys.formatDurationMinutes(totalDayMinutes)} / ${DateKeys.formatDurationMinutes(targetMin)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                    if (state.carryOverTasksCount > 0 && state.taskDate == DateKeys.today()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = hc.sleep.softContainer,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable(onClick = onCarryOverTasks)
+                                        ) {
+                                            Text(
+                                                text = "Carry over ${state.carryOverTasksCount} from yesterday",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = hc.sleep.accent,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // Quick Filter Chips
@@ -430,10 +479,10 @@ fun ProductivityScreen(
                     if (calendarMode == "MONTH") {
                         item {
                             MonthCalendarCard(
-                                selectedDate = state.selectedDate,
+                                selectedDate = state.taskDate,
                                 summaries = state.calendarMonthSummaries,
                                 onSelectDate = { dateKey ->
-                                    if (dateKey == state.selectedDate) {
+                                    if (dateKey == state.taskDate) {
                                         calendarMode = "DAY"
                                     } else {
                                         onSelectDate(dateKey)
@@ -443,14 +492,14 @@ fun ProductivityScreen(
                         }
 
                         item {
-                            val daySummary = state.calendarMonthSummaries[state.selectedDate]
+                            val daySummary = state.calendarMonthSummaries[state.taskDate]
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = DateKeys.formatDisplayDate(state.selectedDate),
+                                        text = DateKeys.formatDisplayDate(state.taskDate),
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
@@ -502,7 +551,7 @@ fun ProductivityScreen(
                     } else {
                         item {
                             DayTimelineCard(
-                                selectedDate = state.selectedDate,
+                                selectedDate = state.taskDate,
                                 tasks = state.tasksForDate,
                                 logs = state.taskLogsForDate,
                                 nowMs = nowMs,
@@ -1103,13 +1152,22 @@ private fun TaskEditorSheet(
     var isImportant by remember(initial) { mutableStateOf(initial?.isImportant ?: false) }
     var target by remember(initial) { mutableStateOf((initial?.targetMinutes ?: 30).toString()) }
     var colorIndex by remember(initial) { mutableIntStateOf(initial?.colorIndex ?: 0) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val focusManager = LocalFocusManager.current
+    val scrollState = rememberScrollState()
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -1122,6 +1180,10 @@ private fun TaskEditorSheet(
                 onValueChange = { title = it },
                 label = { Text("Title") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -1129,7 +1191,13 @@ private fun TaskEditorSheet(
                 onValueChange = { target = it },
                 label = { Text("Target (min)") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { focusManager.clearFocus() }
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(
@@ -1144,7 +1212,10 @@ private fun TaskEditorSheet(
                 ).forEach { (code, lbl) ->
                     FilterChip(
                         selected = effort == code,
-                        onClick = { effort = code },
+                        onClick = {
+                            focusManager.clearFocus()
+                            effort = code
+                        },
                         label = { Text(lbl) },
                         modifier = Modifier.weight(1f)
                     )
@@ -1152,7 +1223,10 @@ private fun TaskEditorSheet(
             }
             FilterChip(
                 selected = isImportant,
-                onClick = { isImportant = !isImportant },
+                onClick = {
+                    focusManager.clearFocus()
+                    isImportant = !isImportant
+                },
                 label = { Text("Important") },
                 leadingIcon = {
                     Icon(
@@ -1167,7 +1241,10 @@ private fun TaskEditorSheet(
                 TaskCategories.ALL.forEach { cat ->
                     FilterChip(
                         selected = category == cat,
-                        onClick = { category = cat },
+                        onClick = {
+                            focusManager.clearFocus()
+                            category = cat
+                        },
                         label = { Text(cat) }
                     )
                 }
@@ -1184,12 +1261,18 @@ private fun TaskEditorSheet(
                                     Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                                 } else Modifier
                             )
-                            .clickable { colorIndex = idx }
+                            .clickable {
+                                focusManager.clearFocus()
+                                colorIndex = idx
+                            }
                     )
                 }
             }
             Button(
-                onClick = { onSave(initial?.id, title, category, effort, isImportant, target.toIntOrNull() ?: 30, colorIndex) },
+                onClick = {
+                    focusManager.clearFocus()
+                    onSave(initial?.id, title, category, effort, isImportant, target.toIntOrNull() ?: 30, colorIndex)
+                },
                 enabled = title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) {

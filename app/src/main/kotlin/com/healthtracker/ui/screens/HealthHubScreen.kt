@@ -53,6 +53,8 @@ fun HealthHubScreen(
     ) -> Unit,
     onRefillMed: (String, Int) -> Unit,
     onToggleMed: (String, Int) -> Unit,
+    onSelectMedDate: (String) -> Unit,
+    onShiftMedDate: (Int) -> Unit,
     onDeleteMed: (String) -> Unit,
     onStartSleep: () -> Unit,
     onEndSleep: () -> Unit,
@@ -111,6 +113,8 @@ fun HealthHubScreen(
                 onSaveMed = onSaveMed,
                 onRefillMed = onRefillMed,
                 onToggleMed = onToggleMed,
+                onSelectMedDate = onSelectMedDate,
+                onShiftMedDate = onShiftMedDate,
                 onDeleteMed = onDeleteMed
             )
             HealthSection.ACTIVE -> SleepScreen(

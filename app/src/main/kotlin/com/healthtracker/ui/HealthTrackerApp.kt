@@ -24,7 +24,9 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.healthtracker.MainActivity
 import com.healthtracker.coach.ReminderTarget
+import com.healthtracker.data.DateKeys
 import com.healthtracker.ui.screens.DockModeScreen
 import com.healthtracker.ui.screens.HealthHubScreen
 import com.healthtracker.ui.screens.HealthSection
@@ -151,6 +154,7 @@ fun HealthTrackerApp(
             ReminderTarget.TASKS -> onSelectTab(ROUTE_TASKS)
             ReminderTarget.HOME -> {
                 homeRange = HomeRange.TODAY
+                viewModel.selectDate(DateKeys.today())
                 onSelectTab(MainActivity.TAB_SUMMARY)
             }
         }
@@ -164,6 +168,7 @@ fun HealthTrackerApp(
             activeTopTab == ROUTE_HOME && homeRange != HomeRange.TODAY -> homeRange = HomeRange.TODAY
             else -> {
                 viewModel.focusTrendMetric(null)
+                viewModel.selectDate(DateKeys.today())
                 homeRange = HomeRange.TODAY
                 onSelectTab(MainActivity.TAB_SUMMARY)
             }
@@ -200,7 +205,9 @@ fun HealthTrackerApp(
                     onUpdateFoodLogQuantity = viewModel::updateFoodLogQuantity,
                     onSaveMed = viewModel::saveMedication,
                     onRefillMed = viewModel::refillMedication,
-                    onToggleMed = viewModel::toggleMed,
+                    onToggleMed = viewModel::toggleMedForMedDate,
+                    onSelectMedDate = viewModel::selectMedDate,
+                    onShiftMedDate = viewModel::shiftMedDate,
                     onDeleteMed = viewModel::deleteMedication,
                     onStartSleep = viewModel::startSleepMode,
                     onEndSleep = viewModel::endSleepMode,
@@ -222,14 +229,15 @@ fun HealthTrackerApp(
 
                 ROUTE_TASKS -> ProductivityScreen(
                     state = state,
-                    onSelectDate = viewModel::selectDate,
-                    onShiftDate = viewModel::shiftDate,
+                    onSelectDate = viewModel::selectTaskDate,
+                    onShiftDate = viewModel::shiftTaskDate,
                     onSaveTask = viewModel::saveTask,
                     onToggleTaskDone = viewModel::toggleTaskDone,
                     onDeleteTask = viewModel::deleteTask,
                     onToggleTimer = viewModel::toggleTaskTimer,
                     onAddManualTime = viewModel::addManualTaskTime,
                     onDeleteTimeLog = viewModel::deleteTaskTimeLog,
+                    onCarryOverTasks = viewModel::carryOverYesterdayTasks,
                     onSelectTrendsRange = viewModel::selectProductivityRange
                 )
 
@@ -265,6 +273,27 @@ fun HealthTrackerApp(
                             maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
+                        if (state.hasHealthConnectPermission) {
+                            IconButton(
+                                onClick = viewModel::syncHealthConnect,
+                                enabled = !state.isSyncingHealthConnect,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                if (state.isSyncingHealthConnect) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.Sync,
+                                        contentDescription = "Sync Health Connect",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.size(4.dp))
+                        }
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
@@ -284,6 +313,9 @@ fun HealthTrackerApp(
                                         .clickable {
                                             homeRange = range
                                             viewModel.focusTrendMetric(null)
+                                            if (range == HomeRange.TODAY) {
+                                                viewModel.selectDate(DateKeys.today())
+                                            }
                                             range.days?.let { viewModel.selectTrendsRange(it) }
                                         }
                                         .padding(horizontal = 11.dp, vertical = 6.dp)
@@ -296,6 +328,24 @@ fun HealthTrackerApp(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    if (state.selectedDate != DateKeys.today() && homeRange == HomeRange.TODAY && state.focusedTrendMetric == null) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .clickable { viewModel.selectDate(DateKeys.today()) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Showing ${DateKeys.formatDisplayDate(state.selectedDate)} · Tap for Today",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
                         }
                     }
 
@@ -362,6 +412,7 @@ fun HealthTrackerApp(
                 when (route) {
                     ROUTE_HOME -> {
                         viewModel.focusTrendMetric(null)
+                        viewModel.selectDate(DateKeys.today())
                         onSelectTab(MainActivity.TAB_SUMMARY)
                     }
                     ROUTE_HEALTH -> onSelectTab(ROUTE_HEALTH)

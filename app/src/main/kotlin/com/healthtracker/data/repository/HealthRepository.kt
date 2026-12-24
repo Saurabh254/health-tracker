@@ -19,6 +19,7 @@ import com.healthtracker.data.model.WaterLogEntity
 import com.healthtracker.widget.WidgetUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class LimitAlert(
@@ -107,6 +108,7 @@ data class YesterdayRecap(
     val waterMl: Int,
     val waterGoalMl: Int,
     val steps: Long,
+    val activeCaloriesKcal: Double = 0.0,
     val calories: Int,
     val calorieGoal: Int,
     val fatG: Float,
@@ -802,6 +804,49 @@ class HealthRepository(
         dao.softDeleteTaskLog(id)
     }
 
+    /** Copies unfinished tasks from the previous day onto [toDateKey], skipping duplicate titles. */
+    suspend fun carryOverUnfinishedTasks(toDateKey: String): Int {
+        val prevKey = DateKeys.shiftDays(toDateKey, -1)
+        val unfinished = dao.getTasksBetween(prevKey, prevKey).filter { !it.isDone }
+        if (unfinished.isEmpty()) return 0
+        val existingTitles = dao.getTasksBetween(toDateKey, toDateKey)
+            .map { it.title.trim().lowercase(Locale.getDefault()) }
+            .toSet()
+        val now = System.currentTimeMillis()
+        var added = 0
+        unfinished.forEach { task ->
+            if (task.title.trim().lowercase(Locale.getDefault()) !in existingTitles) {
+                dao.upsertTask(
+                    TaskEntity(
+                        title = task.title,
+                        category = task.category,
+                        effort = task.effort,
+                        isImportant = task.isImportant,
+                        dateKey = toDateKey,
+                        targetMinutes = task.targetMinutes,
+                        isDone = false,
+                        colorIndex = task.colorIndex,
+                        updatedAt = now,
+                        synced = false
+                    )
+                )
+                added++
+            }
+        }
+        if (added > 0) notifyWidgets()
+        return added
+    }
+
+    suspend fun countCarryOverCandidates(toDateKey: String): Int {
+        val prevKey = DateKeys.shiftDays(toDateKey, -1)
+        val unfinished = dao.getTasksBetween(prevKey, prevKey).filter { !it.isDone }
+        if (unfinished.isEmpty()) return 0
+        val existingTitles = dao.getTasksBetween(toDateKey, toDateKey)
+            .map { it.title.trim().lowercase(Locale.getDefault()) }
+            .toSet()
+        return unfinished.count { it.title.trim().lowercase(Locale.getDefault()) !in existingTitles }
+    }
+
     suspend fun getCalendarMonthSummary(startDateKey: String, endDateKey: String): Map<String, CalendarDaySummary> {
         val tasks = dao.getTasksBetween(startDateKey, endDateKey).groupBy { it.dateKey }
         val logs = dao.getTaskLogsBetween(startDateKey, endDateKey).groupBy { it.dateKey }
@@ -1062,6 +1107,10 @@ class HealthRepository(
             waterMl = waterMl,
             waterGoalMl = settings.waterGoalMl,
             steps = activity?.steps ?: 0L,
+            activeCaloriesKcal = maxOf(
+                activity?.activeCaloriesKcal ?: 0.0,
+                dao.getActivitySessionsForDate(yKey).sumOf { it.caloriesKcal }
+            ),
             calories = food.sumOf { it.calories },
             calorieGoal = settings.calorieGoal,
             fatG = food.sumOf { it.fatG.toDouble() }.toFloat(),

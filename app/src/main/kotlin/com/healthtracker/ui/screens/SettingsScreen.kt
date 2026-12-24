@@ -242,6 +242,16 @@ fun SettingsScreen(
                         ) {
                             Text("Save Key")
                         }
+                        if (state.hasGeminiKey) {
+                            FilledTonalButton(
+                                onClick = {
+                                    geminiKeyInput = ""
+                                    onSaveGeminiKey("")
+                                }
+                            ) {
+                                Text("Clear")
+                            }
+                        }
                         FilledTonalButton(
                             onClick = onGenerateAi,
                             enabled = state.hasGeminiKey || state.aiModelName != null,
@@ -577,6 +587,27 @@ fun SettingsScreen(
                         Text("Save Goals")
                     }
                 }
+            }
+        }
+
+        // About Footer
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Health Tracker v0.26.0",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Local-first SQLite · Zero AccessibilityService",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                )
             }
         }
     }

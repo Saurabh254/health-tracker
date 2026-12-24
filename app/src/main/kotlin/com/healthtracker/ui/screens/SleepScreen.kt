@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
@@ -44,9 +48,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -128,6 +135,18 @@ fun SleepScreen(
         // Sleep Mode Control Card
         item {
             val active = state.activeSleep
+            var sleepNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(active?.id) {
+                if (active != null) {
+                    while (true) {
+                        sleepNowMs = System.currentTimeMillis()
+                        kotlinx.coroutines.delay(15_000L)
+                    }
+                }
+            }
+            val elapsedText = active?.let {
+                " · ${DateKeys.formatDurationMs((sleepNowMs - it.startEpochMs).coerceAtLeast(0L))}"
+            }.orEmpty()
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = if (active != null) hc.sleep.accent else hc.sleep.softContainer,
@@ -135,7 +154,7 @@ fun SleepScreen(
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = if (active != null) "Sleeping since ${DateKeys.formatTime(active.startEpochMs)}" else "Sleep Mode",
+                        text = if (active != null) "Sleeping since ${DateKeys.formatTime(active.startEpochMs)}$elapsedText" else "Sleep Mode",
                         style = MaterialTheme.typography.titleMedium,
                         color = if (active != null) com.healthtracker.ui.theme.onAccentColor(hc.sleep.accent) else hc.sleep.onSoftContainer
                     )
@@ -254,9 +273,18 @@ fun SleepScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                Text("Avg HR", style = MaterialTheme.typography.labelSmall, color = hc.activity.onSoftContainer.copy(alpha = 0.72f))
+                                val hasDist = (m?.distanceMeters ?: 0.0) > 50.0
                                 Text(
-                                    text = m?.avgHeartRateBpm?.let { "$it bpm" } ?: "—",
+                                    if (hasDist) "Distance" else "Avg HR",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = hc.activity.onSoftContainer.copy(alpha = 0.72f)
+                                )
+                                Text(
+                                    text = when {
+                                        hasDist -> "${String.format(java.util.Locale.US, "%.1f", m!!.distanceMeters / 1000.0)} km"
+                                        m?.avgHeartRateBpm != null -> "${m.avgHeartRateBpm} bpm"
+                                        else -> "—"
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = hc.activity.onSoftContainer
@@ -430,27 +458,29 @@ fun SleepScreen(
             }
         }
 
-        // Permissions Card
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        // Permissions Card (only shown when something still needs setup)
+        if (!state.hasUsageAccess || !state.hasHealthConnectPermission) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    PermissionRow(
-                        title = "Usage access",
-                        granted = state.hasUsageAccess,
-                        onEnable = onOpenUsageSettings
-                    )
-                    PermissionRow(
-                        title = "Health Connect",
-                        granted = state.hasHealthConnectPermission,
-                        onEnable = if (state.healthConnectAvailable) onRequestHealthConnect else onOpenHealthConnectSettings
-                    )
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PermissionRow(
+                            title = "Usage access",
+                            granted = state.hasUsageAccess,
+                            onEnable = onOpenUsageSettings
+                        )
+                        PermissionRow(
+                            title = "Health Connect",
+                            granted = state.hasHealthConnectPermission,
+                            onEnable = if (state.healthConnectAvailable) onRequestHealthConnect else onOpenHealthConnectSettings
+                        )
+                    }
                 }
             }
         }
@@ -608,13 +638,17 @@ fun SleepScreen(
         var fat by remember { mutableStateOf(state.settings.fatGoalG.toString()) }
         var sodium by remember { mutableStateOf(state.settings.sodiumGoalMg.toString()) }
         var screen by remember { mutableStateOf(state.settings.screenTimeLimitMinutes.toString()) }
+        val goalsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        ModalBottomSheet(onDismissRequest = { showGoalsSheet = false }) {
+        ModalBottomSheet(onDismissRequest = { showGoalsSheet = false }, sheetState = goalsSheetState) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -795,13 +829,17 @@ private fun SleepEditorSheet(
 
     val (sMs, eMs) = computeBounds()
     val durMs = (eMs - sMs).coerceAtLeast(0L)
+    val sleepSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sleepSheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -891,13 +929,17 @@ private fun ActivityEditorSheet(
     val durMin = (durationInput.toIntOrNull() ?: 0).coerceAtLeast(1)
     val startMs = startCal.timeInMillis
     val endMs = startMs + durMin * 60_000L
+    val activitySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = activitySheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Log Activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -1000,13 +1042,17 @@ private fun EditActivitySheet(
         it.exerciseType == session.exerciseType || session.title.contains(it.label, ignoreCase = true)
     } ?: ActivityPresets.ALL.last()
     val estKcal = ActivityPresets.estimateKcal(matchedPreset.met, weightKg, durationMin)
+    val editSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = editSheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Edit Activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)

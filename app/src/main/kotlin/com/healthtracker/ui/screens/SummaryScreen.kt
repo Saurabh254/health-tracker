@@ -16,13 +16,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
@@ -58,6 +62,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,7 +110,6 @@ fun SummaryScreen(
     showHeader: Boolean = true
 ) {
     val hc = HealthTheme.colors
-    var showWaterSheet by remember { mutableStateOf(false) }
     var showBpSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -498,47 +502,20 @@ fun SummaryScreen(
         }
     }
 
-    if (showWaterSheet) {
-        ModalBottomSheet(onDismissRequest = { showWaterSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp)
-            ) {
-                Text("Water Log", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(12.dp))
-                if (state.waterLogs.isEmpty()) {
-                    Text("Empty", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    LazyColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.waterLogs, key = { it.id }) { log ->
-                            Surface(shape = RoundedCornerShape(14.dp), color = hc.water.softContainer, modifier = Modifier.fillMaxWidth()) {
-                                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("+${log.amountMl} ml", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = hc.water.onSoftContainer, modifier = Modifier.weight(1f))
-                                    Text(DateKeys.formatTime(log.loggedAtEpochMs), style = MaterialTheme.typography.bodySmall, color = hc.water.onSoftContainer.copy(alpha = 0.7f))
-                                    IconButton(onClick = { onDeleteWater(log.id) }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = hc.water.accent)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     if (showBpSheet) {
         var sys by remember { mutableStateOf("") }
         var dia by remember { mutableStateOf("") }
         var pulse by remember { mutableStateOf("") }
-        ModalBottomSheet(onDismissRequest = { showBpSheet = false }) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { showBpSheet = false }, sheetState = sheetState) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Log Vitals", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -740,7 +717,13 @@ private fun YesterdayRecapCard(recap: com.healthtracker.data.repository.Yesterda
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         RecapChip("Sleep", if (recap.sleepDurationMs > 0L) DateKeys.formatDurationMs(recap.sleepDurationMs) else "—", hc.sleep.softContainer, hc.sleep.onSoftContainer, Modifier.weight(1f))
                         RecapChip("Water", "${recap.waterMl}ml", hc.water.softContainer, hc.water.onSoftContainer, Modifier.weight(1f))
-                        RecapChip("Steps", "${recap.steps}", hc.activity.softContainer, hc.activity.onSoftContainer, Modifier.weight(1f))
+                        RecapChip(
+                            "Steps",
+                            if (recap.activeCaloriesKcal > 0.0) "${recap.steps} · ${recap.activeCaloriesKcal.roundToInt()}k" else "${recap.steps}",
+                            hc.activity.softContainer,
+                            hc.activity.onSoftContainer,
+                            Modifier.weight(1f)
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val foodOver = recap.calories > recap.calorieGoal || recap.sodiumMg > recap.sodiumGoalMg || recap.fatG > recap.fatGoalG

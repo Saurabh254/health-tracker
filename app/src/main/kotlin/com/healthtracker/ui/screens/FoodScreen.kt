@@ -11,13 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -40,6 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,7 +64,7 @@ import com.healthtracker.ui.HealthUiState
 import com.healthtracker.ui.theme.HealthTheme
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FoodScreen(
     state: HealthUiState,
@@ -91,6 +96,12 @@ fun FoodScreen(
         } else {
             state.meals.filter { it.name.contains(query.trim(), ignoreCase = true) }
         }
+    }
+    val recentMeals = remember(state.foodLogs, state.meals) {
+        val mealById = state.meals.associateBy { it.id }
+        state.foodLogs.mapNotNull { it.mealId?.let(mealById::get) }
+            .distinctBy { it.id }
+            .take(5)
     }
 
     val foodAlerts = state.limitAlerts.filter { it.metric != "Screen" }
@@ -194,6 +205,23 @@ fun FoodScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        val kcalLeft = state.settings.calorieGoal - state.totalCalories
+                        val naLeft = state.settings.sodiumGoalMg - state.totalSodiumMg
+                        val fatLeft = (state.settings.fatGoalG - state.totalFatG).roundToInt()
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = buildString {
+                                append("Remaining: ")
+                                append(if (kcalLeft >= 0) "$kcalLeft kcal" else "${-kcalLeft} kcal over")
+                                append(" · ")
+                                append(if (naLeft >= 0) "${naLeft}mg Na" else "${-naLeft}mg Na over")
+                                append(" · ")
+                                append(if (fatLeft >= 0) "${fatLeft}g fat" else "${-fatLeft}g fat over")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (kcalLeft < 0 || naLeft < 0 || fatLeft < 0) hc.danger else hc.food.onSoftContainer.copy(alpha = 0.78f)
+                        )
                     }
                 }
             }
@@ -241,6 +269,29 @@ fun FoodScreen(
             }
 
             if (query.isBlank()) {
+                if (recentMeals.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Recent today",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                recentMeals.forEach { meal ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { quickLogMeal = meal },
+                                        label = { Text("+ ${meal.name}") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -446,6 +497,15 @@ fun FoodScreen(
 
     editingFoodLog?.let { log ->
         val baseMeal = log.mealId?.let { id -> state.meals.find { it.id == id } }
+        val inferredQty = remember(log.id, baseMeal?.id) {
+            when {
+                baseMeal != null && baseMeal.calories > 0 ->
+                    ((log.calories.toFloat() / baseMeal.calories.toFloat()) * 4f).roundToInt() / 4f
+                baseMeal != null && baseMeal.carbsG > 0f ->
+                    ((log.carbsG / baseMeal.carbsG) * 4f).roundToInt() / 4f
+                else -> 1f
+            }.coerceIn(0.25f, 20f)
+        }
         QuickLogSheet(
             title = baseMeal?.name ?: log.name,
             baseCalories = baseMeal?.calories ?: log.calories,
@@ -455,6 +515,7 @@ fun FoodScreen(
             baseSodiumMg = baseMeal?.sodiumMg ?: log.sodiumMg,
             state = state,
             subtractExistingLog = log,
+            initialMultiplier = inferredQty,
             confirmLabel = "Update quantity",
             onDismiss = { editingFoodLog = null },
             onConfirm = { multiplier ->
@@ -565,13 +626,15 @@ private fun QuickLogSheet(
     baseSodiumMg: Int,
     state: HealthUiState,
     subtractExistingLog: FoodLogEntity?,
+    initialMultiplier: Float = 1f,
     confirmLabel: String,
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit
 ) {
-    var multiplier by remember { mutableFloatStateOf(1f) }
-    var customInput by remember { mutableStateOf("1") }
+    var multiplier by remember(initialMultiplier) { mutableFloatStateOf(initialMultiplier) }
+    var customInput by remember(initialMultiplier) { mutableStateOf(trimZero(initialMultiplier)) }
     val options = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val fit = evaluateFoodFit(
         calories = baseCalories,
         proteinG = baseProteinG,
@@ -588,12 +651,15 @@ private fun QuickLogSheet(
         customInput = trimZero(clamped)
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -694,13 +760,17 @@ private fun MealEditorSheet(
     var fiber by remember(initial) { mutableStateOf(initial?.fiberG?.let { trimZero(it) } ?: "") }
     var sodium by remember(initial) { mutableStateOf(initial?.sodiumMg?.toString() ?: "") }
     var logNow by remember(initial) { mutableStateOf(initial == null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
