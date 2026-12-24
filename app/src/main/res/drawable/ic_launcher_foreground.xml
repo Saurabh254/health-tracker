@@ -1,0 +1,86 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Phone subtle drop shadow -->
+    <path
+        android:fillColor="#1E3A5F"
+        android:fillAlpha="0.14"
+        android:pathData="M31,26 h28 a6,6 0 0,1 6,6 v48 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-48 a6,6 0 0,1 6,-6 z" />
+
+    <!-- Modernized Smartphone Body (sky-blue gradient with crisp navy stroke) -->
+    <path
+        android:pathData="M30,24 h28 a6,6 0 0,1 6,6 v48 a6,6 0 0,1 -6,6 h-28 a6,6 0 0,1 -6,-6 v-48 a6,6 0 0,1 6,-6 z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#1B3B6F"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="24"
+                android:endX="64"
+                android:endY="84"
+                android:type="linear">
+                <item android:offset="0" android:color="#BAE6FD" />
+                <item android:offset="1" android:color="#7DD3FC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Phone screen gloss highlight -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.32"
+        android:pathData="M30,27 h22 l-16,28 h-9 v-25 a3,3 0 0,1 3,-3 z" />
+
+    <!-- Phone bottom home indicator -->
+    <path
+        android:pathData="M40.5,77 h7"
+        android:strokeWidth="2.6"
+        android:strokeColor="#1B3B6F"
+        android:strokeLineCap="round" />
+
+    <!-- Heart subtle shadow -->
+    <path
+        android:fillColor="#1E3A5F"
+        android:fillAlpha="0.16"
+        android:pathData="M62,43.5 C57,36 45,35.5 41,44.5 C37,53.5 46,62.5 62,74.5 C78,62.5 87,53.5 83,44.5 C79,35.5 67,36 62,43.5 Z" />
+
+    <!-- Clean White Heart overlapping smartphone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeWidth="2.8"
+        android:strokeColor="#1B3B6F"
+        android:strokeLineJoin="round"
+        android:pathData="M61,41.5 C56,34 44,33.5 40,42.5 C36,51.5 45,60.5 61,72.5 C77,60.5 86,51.5 82,42.5 C78,33.5 66,34 61,41.5 Z" />
+
+    <!-- Center Sky-Blue Badge Circle -->
+    <path
+        android:strokeWidth="2.5"
+        android:strokeColor="#1B3B6F"
+        android:pathData="M61,44.5 A10.5,10.5 0 1,0 61,65.5 A10.5,10.5 0 1,0 61,44.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="51"
+                android:startY="45"
+                android:endX="71"
+                android:endY="65"
+                android:type="linear">
+                <item android:offset="0" android:color="#BAE6FD" />
+                <item android:offset="1" android:color="#60A5FA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp White Medical Cross (+) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeColor="#1B3B6F"
+        android:strokeLineJoin="round"
+        android:pathData="M59,49.5 h4 v3.5 h3.5 v4 h-3.5 v3.5 h-4 v-3.5 h-3.5 v-4 h3.5 z" />
+
+</vector>

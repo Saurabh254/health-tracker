@@ -1,0 +1,42 @@
+# Gradle / Android build
+.gradle/
+.kotlin/
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local config & credentials (never commit)
+local.properties
+/local.properties
+secrets.properties
+*.env
+.env.*
+google-services.json
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Local database & on-device AI models
+*.db
+*.db-wal
+*.db-shm
+*.task
+*.bin
+
+# IDE / OS
+*.iml
+/.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Keep Gradle wrapper JAR
+!gradle/wrapper/gradle-wrapper.jar

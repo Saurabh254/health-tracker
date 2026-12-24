@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Health Tracker</string>
+    <string name="widget_summary_label">Health Summary</string>
+    <string name="widget_summary_desc">Sleep, water, meds, and nutrition summary</string>
+    <string name="widget_actions_label">Health Actions</string>
+    <string name="widget_actions_desc">Sleep mode, +100ml water, meds dialog, and dock shortcut</string>
+</resources>
