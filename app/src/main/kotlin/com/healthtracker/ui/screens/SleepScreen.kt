@@ -1,6 +1,7 @@
 package com.healthtracker.ui.screens
 
 import android.app.TimePickerDialog
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.healthtracker.data.DateKeys
 import com.healthtracker.data.model.ActivityPresets
+import com.healthtracker.data.model.ActivitySessionEntity
 import com.healthtracker.data.model.SleepSessionEntity
 import com.healthtracker.data.model.SleepSource
 import com.healthtracker.health.HealthConnectManager
@@ -80,6 +82,7 @@ fun SleepScreen(
     onDeleteSleep: (String) -> Unit,
     onSaveSleepSession: (existingId: String?, dateKey: String, startEpochMs: Long, endEpochMs: Long) -> Unit = { _, _, _, _ -> },
     onSaveManualActivity: (title: String, exerciseType: Int, startEpochMs: Long, endEpochMs: Long, caloriesKcal: Double) -> Unit = { _, _, _, _, _ -> },
+    onUpdateActivitySession: (ActivitySessionEntity, String, Double, Long) -> Unit = { _, _, _, _ -> },
     onDeleteActivitySession: (String) -> Unit = {},
     onOpenUsageSettings: () -> Unit,
     onOpenDigitalWellbeing: () -> Unit,
@@ -98,6 +101,7 @@ fun SleepScreen(
     var showSleepSheet by remember { mutableStateOf(false) }
     var editingSleep by remember { mutableStateOf<SleepSessionEntity?>(null) }
     var showActivitySheet by remember { mutableStateOf(false) }
+    var editingActivity by remember { mutableStateOf<ActivitySessionEntity?>(null) }
     val hc = HealthTheme.colors
 
     LazyColumn(
@@ -267,36 +271,52 @@ fun SleepScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { editingActivity = session }
+                                    .padding(vertical = 4.dp, horizontal = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = session.title,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Medium,
+                                        color = hc.activity.onSoftContainer
                                     )
                                     val kcalText = if (session.caloriesKcal > 0.0) " · ${session.caloriesKcal.roundToInt()} kcal" else ""
+                                    val stepsText = if (session.steps > 0L) " · ${session.steps} steps" else ""
                                     Text(
-                                        text = "${DateKeys.formatTime(session.startEpochMs)} – ${DateKeys.formatTime(session.endEpochMs)}$kcalText · ${HealthConnectManager.sourceLabel(session.sourcePackage)}",
+                                        text = "${DateKeys.formatTime(session.startEpochMs)} – ${DateKeys.formatTime(session.endEpochMs)}$kcalText$stepsText · ${HealthConnectManager.sourceLabel(session.sourcePackage)}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = hc.activity.onSoftContainer.copy(alpha = 0.76f)
                                     )
                                 }
                                 Text(
                                     text = DateKeys.formatDurationMs(session.durationMs),
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hc.activity.onSoftContainer
                                 )
                                 IconButton(
+                                    onClick = { editingActivity = session },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Edit,
+                                        contentDescription = "Edit activity",
+                                        tint = hc.activity.onSoftContainer.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IconButton(
                                     onClick = { onDeleteActivitySession(session.id) },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(30.dp)
                                 ) {
                                     Icon(
                                         Icons.Rounded.DeleteOutline,
                                         contentDescription = "Delete activity",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = hc.activity.onSoftContainer.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -563,6 +583,18 @@ fun SleepScreen(
             onSave = { title, type, startMs, endMs, kcal ->
                 onSaveManualActivity(title, type, startMs, endMs, kcal)
                 showActivitySheet = false
+            }
+        )
+    }
+
+    editingActivity?.let { session ->
+        EditActivitySheet(
+            session = session,
+            weightKg = state.settings.weightKg,
+            onDismiss = { editingActivity = null },
+            onSave = { title, kcal, steps ->
+                onUpdateActivitySession(session, title, kcal, steps)
+                editingActivity = null
             }
         )
     }
@@ -943,6 +975,94 @@ private fun ActivityEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Save Activity")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditActivitySheet(
+    session: ActivitySessionEntity,
+    weightKg: Float,
+    onDismiss: () -> Unit,
+    onSave: (title: String, caloriesKcal: Double, steps: Long) -> Unit
+) {
+    var title by remember(session) { mutableStateOf(session.title) }
+    var kcalInput by remember(session) {
+        mutableStateOf(if (session.caloriesKcal > 0.0) session.caloriesKcal.roundToInt().toString() else "")
+    }
+    var stepsInput by remember(session) {
+        mutableStateOf(if (session.steps > 0L) session.steps.toString() else "")
+    }
+    val durationMin = (session.durationMs / 60_000L).toInt().coerceAtLeast(1)
+    val matchedPreset = ActivityPresets.ALL.find {
+        it.exerciseType == session.exerciseType || session.title.contains(it.label, ignoreCase = true)
+    } ?: ActivityPresets.ALL.last()
+    val estKcal = ActivityPresets.estimateKcal(matchedPreset.met, weightKg, durationMin)
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Edit Activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = "${DateKeys.formatTime(session.startEpochMs)} – ${DateKeys.formatTime(session.endEpochMs)} · ${DateKeys.formatDurationMs(session.durationMs)} · ${HealthConnectManager.sourceLabel(session.sourcePackage)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Activity name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = kcalInput,
+                    onValueChange = { kcalInput = it },
+                    label = { Text("Burnt (kcal)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = stepsInput,
+                    onValueChange = { stepsInput = it },
+                    label = { Text("Steps") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            FilledTonalButton(
+                onClick = { kcalInput = estKcal.toString() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Use estimate (~$estKcal kcal for ${durationMin}m)")
+            }
+            Text(
+                text = "Your edited values stay saved even after syncing with Health Connect again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = {
+                    onSave(
+                        title,
+                        kcalInput.toDoubleOrNull() ?: session.caloriesKcal,
+                        stepsInput.toLongOrNull() ?: session.steps
+                    )
+                },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Changes")
             }
         }
     }

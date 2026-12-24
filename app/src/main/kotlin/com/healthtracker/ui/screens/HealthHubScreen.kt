@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.healthtracker.data.model.ActivitySessionEntity
 import com.healthtracker.data.model.FoodLogEntity
 import com.healthtracker.data.model.MealEntity
 import com.healthtracker.ui.HealthUiState
@@ -62,6 +63,7 @@ fun HealthHubScreen(
     onDeleteSleep: (String) -> Unit,
     onSaveSleepSession: (existingId: String?, dateKey: String, startEpochMs: Long, endEpochMs: Long) -> Unit,
     onSaveManualActivity: (title: String, exerciseType: Int, startEpochMs: Long, endEpochMs: Long, caloriesKcal: Double) -> Unit,
+    onUpdateActivitySession: (ActivitySessionEntity, String, Double, Long) -> Unit,
     onDeleteActivitySession: (String) -> Unit,
     onOpenUsageSettings: () -> Unit,
     onOpenDigitalWellbeing: () -> Unit,
@@ -122,6 +124,7 @@ fun HealthHubScreen(
                 onDeleteSleep = onDeleteSleep,
                 onSaveSleepSession = onSaveSleepSession,
                 onSaveManualActivity = onSaveManualActivity,
+                onUpdateActivitySession = onUpdateActivitySession,
                 onDeleteActivitySession = onDeleteActivitySession,
                 onOpenUsageSettings = onOpenUsageSettings,
                 onOpenDigitalWellbeing = onOpenDigitalWellbeing,

@@ -165,6 +165,7 @@ data class ActivitySessionEntity(
     val startEpochMs: Long,
     val endEpochMs: Long,
     val caloriesKcal: Double = 0.0,
+    val steps: Long = 0L,
     val sourcePackage: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val synced: Boolean = false,

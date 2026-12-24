@@ -115,7 +115,10 @@ data class HealthUiState(
             val manualKcal = activitySessions
                 .filter { it.sourcePackage.contains("healthtracker", ignoreCase = true) }
                 .sumOf { it.caloriesKcal }
-            return baseHc + manualKcal
+            val syncedSessionsKcal = activitySessions
+                .filterNot { it.sourcePackage.contains("healthtracker", ignoreCase = true) }
+                .sumOf { it.caloriesKcal }
+            return kotlin.math.max(baseHc, syncedSessionsKcal) + manualKcal
         }
     val latestBloodPressure: BloodPressureEntity? get() = recentBloodPressure.firstOrNull()
 
@@ -727,6 +730,19 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.deleteActivitySession(id)
             refreshTrends()
+        }
+    }
+
+    fun updateActivitySession(
+        existing: ActivitySessionEntity,
+        title: String,
+        caloriesKcal: Double,
+        steps: Long
+    ) {
+        viewModelScope.launch {
+            repository.updateActivitySession(existing, title, caloriesKcal, steps)
+            refreshTrends()
+            _messages.tryEmit("Activity updated")
         }
     }
 

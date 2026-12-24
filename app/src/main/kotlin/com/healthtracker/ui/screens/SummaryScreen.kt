@@ -1,14 +1,18 @@
 package com.healthtracker.ui.screens
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -146,29 +150,6 @@ fun SummaryScreen(
                     onRefreshAi = onRefreshAi,
                     onClick = { onReminderClick(it.target) }
                 )
-            }
-        }
-
-        // Yesterday Recap Card (Health + Tasks performance)
-        state.yesterdayRecap?.let { recap ->
-            item {
-                YesterdayRecapCard(recap = recap)
-            }
-        }
-
-        // Active Streak Badges
-        if (state.streaks.hasAny) {
-            item {
-                val hc = HealthTheme.colors
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (state.streaks.medsDays > 0) StreakPill("Meds", state.streaks.medsDays, hc.meds.softContainer, hc.meds.accent)
-                    if (state.streaks.waterDays > 0) StreakPill("Water", state.streaks.waterDays, hc.water.softContainer, hc.water.accent)
-                    if (state.streaks.tasksDays > 0) StreakPill("Tasks", state.streaks.tasksDays, hc.sleep.softContainer, hc.sleep.accent)
-                    if (state.streaks.stepsDays > 0) StreakPill("Steps", state.streaks.stepsDays, hc.activity.softContainer, hc.activity.accent)
-                }
             }
         }
 
@@ -498,6 +479,23 @@ fun SummaryScreen(
                 }
             }
         }
+
+        // Yesterday Recap Card (Health + Tasks performance)
+        state.yesterdayRecap?.let { recap ->
+            item {
+                YesterdayRecapCard(recap = recap)
+            }
+        }
+
+        // GitHub-style Contribution Streaks Grid (12 weeks × 7 days)
+        if (state.streaks.heatmap.isNotEmpty()) {
+            item {
+                ContributionHeatmapCard(
+                    heatmap = state.streaks.heatmap,
+                    activeDays = state.streaks.activeDays
+                )
+            }
+        }
     }
 
     if (showWaterSheet) {
@@ -772,6 +770,131 @@ private fun YesterdayRecapCard(recap: com.healthtracker.data.repository.Yesterda
 }
 
 @Composable
+private fun ContributionHeatmapCard(
+    heatmap: List<com.healthtracker.data.repository.HeatmapDay>,
+    activeDays: Int
+) {
+    val isDark = MaterialTheme.colorScheme.background.red * 0.299f +
+        MaterialTheme.colorScheme.background.green * 0.587f +
+        MaterialTheme.colorScheme.background.blue * 0.114f < 0.5f
+
+    val levelColors = remember(isDark) {
+        if (isDark) {
+            listOf(
+                Color(0xFF1F2937), // 0 empty
+                Color(0xFF0E4429), // 1
+                Color(0xFF006D32), // 2
+                Color(0xFF26A641), // 3
+                Color(0xFF39D353)  // 4
+            )
+        } else {
+            listOf(
+                Color(0xFFE5E7EB), // 0 empty
+                Color(0xFF9BE9A8), // 1
+                Color(0xFF40C463), // 2
+                Color(0xFF30A14E), // 3
+                Color(0xFF216E39)  // 4
+            )
+        }
+    }
+
+    val todayKey = DateKeys.today()
+    // Group 84 days into 12 columns (weeks) × 7 rows (days)
+    val weeks = remember(heatmap) { heatmap.chunked(7) }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Consistency",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "$activeDays active days · 12w",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                weeks.forEach { week ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (row in 0 until 7) {
+                            val cell = week.getOrNull(row)
+                            val color = cell?.let { levelColors[it.level.coerceIn(0, 4)] } ?: Color.Transparent
+                            val isToday = cell?.dateKey == todayKey
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(color)
+                                    .then(
+                                        if (isToday) {
+                                            Modifier.border(
+                                                width = 1.5.dp,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                                shape = RoundedCornerShape(4.dp)
+                                            )
+                                        } else Modifier
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Less",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+                levelColors.forEach { c ->
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 1.5.dp)
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(2.5.dp))
+                            .background(c)
+                    )
+                }
+                Text(
+                    text = "More",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun StreakPill(label: String, days: Int, bg: Color, accent: Color) {
     Surface(shape = RoundedCornerShape(12.dp), color = bg) {
         Text(
@@ -809,7 +932,7 @@ fun CoachAccordionCard(
 ) {
     val hc = HealthTheme.colors
     val urgentCount = reminders.count { it.isUrgent }
-    var expanded by remember { mutableStateOf(urgentCount > 0 || reminders.size <= 3) }
+    var expanded by remember { mutableStateOf(false) }
     val isGenerating = aiStatus == com.healthtracker.coach.LocalAiStatus.GENERATING ||
         aiStatus == com.healthtracker.coach.LocalAiStatus.LOADING
 

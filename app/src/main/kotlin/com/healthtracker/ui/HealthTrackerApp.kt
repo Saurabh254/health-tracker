@@ -176,11 +176,12 @@ fun HealthTrackerApp(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
     ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -210,6 +211,7 @@ fun HealthTrackerApp(
                     onDeleteSleep = viewModel::deleteSleep,
                     onSaveSleepSession = viewModel::saveSleepSession,
                     onSaveManualActivity = viewModel::saveManualActivity,
+                    onUpdateActivitySession = viewModel::updateActivitySession,
                     onDeleteActivitySession = viewModel::deleteActivitySession,
                     onOpenUsageSettings = viewModel::openUsageAccessSettings,
                     onOpenDigitalWellbeing = viewModel::openDigitalWellbeing,
@@ -257,8 +259,10 @@ fun HealthTrackerApp(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Home",
-                            style = MaterialTheme.typography.headlineMedium,
+                            text = "Hello! Saurabh",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
                             modifier = Modifier.weight(1f)
                         )
                         Row(
@@ -389,6 +393,7 @@ fun HealthTrackerApp(
                 onExit = { showDockMode = false }
             )
         }
+    }
     }
 }
 

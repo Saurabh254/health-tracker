@@ -11,6 +11,7 @@ import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -36,6 +37,7 @@ object HealthConnectManager {
     val permissions: Set<String> = setOf(
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(DistanceRecord::class),
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
@@ -151,17 +153,50 @@ object HealthConnectManager {
                         timeRangeFilter = range
                     )
                 ).records.map { record ->
-                    // Pull active calories specifically burned during this workout window (e.g. Badminton in Fit)
-                    val sessionKcal = if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted) {
+                    val sessionRange = TimeRangeFilter.between(record.startTime, record.endTime)
+                    val durationMin = ((record.endTime.toEpochMilli() - record.startTime.toEpochMilli()) / 60_000.0).coerceAtLeast(1.0)
+
+                    // Pull active kcal, total kcal fallback (Google Fit / Fitbit often log sparsely in ActiveCalories), and per-session steps
+                    val activeSessionKcal = if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted) {
                         runCatching {
                             client.aggregate(
                                 AggregateRequest(
                                     metrics = setOf(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL),
-                                    timeRangeFilter = TimeRangeFilter.between(record.startTime, record.endTime)
+                                    timeRangeFilter = sessionRange
                                 )
                             )[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories ?: 0.0
                         }.getOrDefault(0.0)
                     } else 0.0
+
+                    val totalSessionKcal = if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in granted) {
+                        runCatching {
+                            client.aggregate(
+                                AggregateRequest(
+                                    metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
+                                    timeRangeFilter = sessionRange
+                                )
+                            )[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories ?: 0.0
+                        }.getOrDefault(0.0)
+                    } else 0.0
+
+                    val sessionSteps = if (HealthPermission.getReadPermission(StepsRecord::class) in granted) {
+                        runCatching {
+                            client.aggregate(
+                                AggregateRequest(
+                                    metrics = setOf(StepsRecord.COUNT_TOTAL),
+                                    timeRangeFilter = sessionRange
+                                )
+                            )[StepsRecord.COUNT_TOTAL] ?: 0L
+                        }.getOrDefault(0L)
+                    } else 0L
+
+                    // If ActiveCalories looks sparse/missing vs TotalCalories, subtract resting baseline (~1.15 kcal/min)
+                    val netFromTotal = (totalSessionKcal - durationMin * 1.15).coerceAtLeast(0.0)
+                    val sessionKcal = if (activeSessionKcal >= durationMin * 2.5 || netFromTotal <= activeSessionKcal) {
+                        activeSessionKcal
+                    } else {
+                        netFromTotal
+                    }
 
                     ActivitySessionEntity(
                         id = record.metadata.id.ifBlank { "hc-${record.startTime.toEpochMilli()}" },
@@ -172,6 +207,7 @@ object HealthConnectManager {
                         startEpochMs = record.startTime.toEpochMilli(),
                         endEpochMs = record.endTime.toEpochMilli(),
                         caloriesKcal = sessionKcal,
+                        steps = sessionSteps,
                         sourcePackage = record.metadata.dataOrigin.packageName,
                         updatedAt = System.currentTimeMillis(),
                         synced = true

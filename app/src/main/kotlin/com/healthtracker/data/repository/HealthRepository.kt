@@ -175,11 +175,18 @@ data class ProductivityTrends(
     val minutesByCategory: Map<String, Long>
 )
 
+data class HeatmapDay(
+    val dateKey: String,
+    val level: Int // 0..4 GitHub-style intensity
+)
+
 data class StreakSummary(
     val waterDays: Int = 0,
     val medsDays: Int = 0,
     val tasksDays: Int = 0,
-    val stepsDays: Int = 0
+    val stepsDays: Int = 0,
+    val heatmap: List<HeatmapDay> = emptyList(),
+    val activeDays: Int = 0
 ) {
     val hasAny: Boolean get() = waterDays > 0 || medsDays > 0 || tasksDays > 0 || stepsDays > 0
 }
@@ -399,8 +406,36 @@ class HealthRepository(
     ) {
         dao.upsertActivityMetrics(metrics)
         if (sessions.isNotEmpty()) {
-            dao.upsertActivitySessions(sessions)
+            // Preserve user-edited titles/calories/steps on synced sessions (synced == false)
+            val existingById = dao.getActivitySessionsForDate(metrics.dateKey).associateBy { it.id }
+            val merged = sessions.map { incoming ->
+                val ex = existingById[incoming.id]
+                if (ex != null && !ex.synced) {
+                    ex.copy(steps = if (ex.steps > 0L) ex.steps else incoming.steps)
+                } else {
+                    incoming
+                }
+            }
+            dao.upsertActivitySessions(merged)
         }
+        notifyWidgets()
+    }
+
+    suspend fun updateActivitySession(
+        existing: ActivitySessionEntity,
+        title: String,
+        caloriesKcal: Double,
+        steps: Long
+    ) {
+        dao.upsertActivitySession(
+            existing.copy(
+                title = title.trim().ifBlank { existing.title },
+                caloriesKcal = caloriesKcal.coerceAtLeast(0.0),
+                steps = steps.coerceAtLeast(0L),
+                updatedAt = System.currentTimeMillis(),
+                synced = false // Marks as user-edited so re-sync keeps the corrected kcal
+            )
+        )
         notifyWidgets()
     }
 
@@ -865,12 +900,14 @@ class HealthRepository(
         return dao.getSleepForDate(dateKey).mapNotNull { it.endEpochMs }.maxOrNull()
     }
 
-    suspend fun getStreaks(lookbackDays: Int = 30): StreakSummary {
+    suspend fun getStreaks(lookbackDays: Int = 84): StreakSummary {
         val settings = dao.getSettings() ?: SettingsEntity()
         val today = DateKeys.today()
         val start = DateKeys.shiftDays(today, -(lookbackDays - 1))
         val waterByDay = dao.getWaterSince(start).groupBy { it.dateKey }
             .mapValues { (_, list) -> list.sumOf { it.amountMl } }
+        val sleepByDay = dao.getSleepSince(start).groupBy { it.dateKey }
+            .mapValues { (_, list) -> list.sumOf { it.durationMs() } }
         val activeMeds = dao.getMedications()
         val medsCount = activeMeds.sumOf { it.dosesPerDay.coerceAtLeast(1) }
         val medLogsByDay = dao.getMedLogsSince(start).groupBy { it.dateKey }
@@ -890,7 +927,6 @@ class HealthRepository(
                 if (predicate(key)) {
                     count++
                 } else if (i == 0) {
-                    // Allow today to still be in progress without breaking yesterday's streak
                     continue
                 } else {
                     break
@@ -900,11 +936,26 @@ class HealthRepository(
         }
 
         val waterGoal = (settings.waterGoalMl * 0.85f).toInt()
+        val sleepGoalMs = (settings.sleepGoalMinutes * 0.80f * 60_000f).toLong()
+
+        val heatmapDays = (0 until lookbackDays).map { idx ->
+            val key = DateKeys.shiftDays(start, idx)
+            var score = 0
+            if ((waterByDay[key] ?: 0) >= waterGoal) score++
+            if (medsCount > 0 && (medLogsByDay[key] ?: 0) >= medsCount) score++
+            if ((sleepByDay[key] ?: 0L) >= sleepGoalMs) score++
+            if ((activityByDay[key]?.steps ?: 0L) >= 5000L) score++
+            if (tasksByDay[key].orEmpty().any { t -> t.isDone }) score++
+            HeatmapDay(dateKey = key, level = score.coerceIn(0, 4))
+        }
+
         return StreakSummary(
             waterDays = countStreak { (waterByDay[it] ?: 0) >= waterGoal },
             medsDays = if (medsCount == 0) 0 else countStreak { (medLogsByDay[it] ?: 0) >= medsCount },
             tasksDays = countStreak { tasksByDay[it].orEmpty().any { t -> t.isDone } },
-            stepsDays = countStreak { (activityByDay[it]?.steps ?: 0L) >= 6000L }
+            stepsDays = countStreak { (activityByDay[it]?.steps ?: 0L) >= 6000L },
+            heatmap = heatmapDays,
+            activeDays = heatmapDays.count { it.level > 0 }
         )
     }
 

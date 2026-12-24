@@ -133,6 +133,9 @@ interface HealthDao {
     @Query("SELECT * FROM activity_sessions WHERE dateKey = :dateKey AND isDeleted = 0 ORDER BY startEpochMs DESC")
     fun observeActivitySessions(dateKey: String): Flow<List<ActivitySessionEntity>>
 
+    @Query("SELECT * FROM activity_sessions WHERE dateKey = :dateKey AND isDeleted = 0")
+    suspend fun getActivitySessionsForDate(dateKey: String): List<ActivitySessionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertActivitySessions(sessions: List<ActivitySessionEntity>)
 

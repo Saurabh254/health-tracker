@@ -500,8 +500,9 @@ fun TrendsScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(ws.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                         val kcalPart = if (ws.caloriesKcal > 0.0) " · ${ws.caloriesKcal.roundToInt()} kcal" else ""
+                                        val stepsPart = if (ws.steps > 0L) " · ${ws.steps} steps" else ""
                                         Text(
-                                            text = "${DateKeys.formatDurationMs(ws.durationMs)}$kcalPart · ${DateKeys.formatTime(ws.startEpochMs)} – ${DateKeys.formatTime(ws.endEpochMs)} · ${HealthConnectManager.sourceLabel(ws.sourcePackage)}",
+                                            text = "${DateKeys.formatDurationMs(ws.durationMs)}$kcalPart$stepsPart · ${DateKeys.formatTime(ws.startEpochMs)} – ${DateKeys.formatTime(ws.endEpochMs)} · ${HealthConnectManager.sourceLabel(ws.sourcePackage)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
